@@ -57,6 +57,13 @@ THUMBNAIL_QUALITY = 75
 # gives a ~5x speedup over serial without tripping rate limits.
 PARALLEL_WORKERS = 5
 
+# How many times to retry a Drive API call that fails with a temporary error
+# (403 rate limit, 429, or 5xx). googleapiclient waits a random 0-2^n seconds
+# before retry n, so 5 retries can wait up to about a minute in total.
+# Google's own advice for these errors is to retry with backoff:
+# https://developers.google.com/drive/api/guides/limits
+DRIVE_RETRIES = 5
+
 IMAGE_MIMES = {
     "image/jpeg", "image/png", "image/gif",
     "image/bmp", "image/tiff", "image/webp", "image/heic", "image/heif",
@@ -161,7 +168,7 @@ def scan_drive(drive, drive_id):
             fields="nextPageToken, files(id, name, parents)",
             pageSize=1000,
             pageToken=page_token,
-        ).execute()
+        ).execute(num_retries=DRIVE_RETRIES)
         for f in res.get("files", []):
             folders[f["id"]] = {
                 "name": f["name"],
@@ -194,7 +201,7 @@ def scan_drive(drive, drive_id):
             fields="nextPageToken, files(id, name, mimeType, md5Checksum, size, parents, imageMediaMetadata)",
             pageSize=1000,
             pageToken=page_token,
-        ).execute()
+        ).execute(num_retries=DRIVE_RETRIES)
 
         for f in res.get("files", []):
             if f.get("mimeType") in IMAGE_MIMES:
@@ -260,7 +267,7 @@ def download_from_drive(drive, file_id):
     downloader = MediaIoBaseDownload(buf, request)
     done = False
     while not done:
-        _, done = downloader.next_chunk()
+        _, done = downloader.next_chunk(num_retries=DRIVE_RETRIES)
     buf.seek(0)
     return buf.read()
 
